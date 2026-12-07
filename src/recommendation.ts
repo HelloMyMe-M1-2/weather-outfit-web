@@ -6,6 +6,7 @@ export type Backdrop = 'clear' | 'wind' | 'sunlight' | 'rain' | 'humidity' | 'sn
 
 const outfits = {
   winter: { asset: 'wind', headline: '패딩에 목도리까지', outer: '숏패딩', top: null, accessory: '목도리' },
+  winterRain: { asset: 'winter-rain', headline: '패딩에 우산까지', outer: '숏패딩', top: null, accessory: '목도리 · 우산' },
   rain: { asset: 'rain', headline: '방수 겉옷에 우산까지', outer: '방수 겉옷', top: null, accessory: '우산' },
   jacket: { asset: 'default', headline: '긴팔에 재킷 하나', outer: '가벼운 재킷', top: '긴팔', accessory: null },
   layers: { asset: 'humidity', headline: '긴팔에 얇은 겉옷', outer: '얇은 겉옷', top: '긴팔', accessory: null },
@@ -79,21 +80,21 @@ export function recommend(hours: ForecastHour[], day: string, trips: Trip[], war
 
   // The adjustment changes the clothing threshold, while both cards keep the forecast values.
   const perceived = worst.feelsLike - warmth;
-  const outfit = perceived <= 6 ? outfits.winter : rain.length ? outfits.rain : perceived <= 14
-    ? outfits.jacket : perceived <= 21 ? outfits.layers : outfits.summer;
+  const thermalOutfit = perceived <= 6 ? outfits.winter : perceived <= 14 ? outfits.jacket : perceived <= 21 ? outfits.layers : outfits.summer;
+  const outfit = rain.length ? (thermalOutfit === outfits.winter ? outfits.winterRain : outfits.rain) : thermalOutfit;
   const alerts: string[] = [];
   if (snow) alerts.push('눈길 주의');
   if (rain.length === 1) {
     const period = rain[0];
-    alerts.push(period.endTime ? `${period.name}에 비` : `${period.name}길 우산`);
-  } else if (rain.length && outfit !== outfits.rain) alerts.push('외출할 때 우산');
+    alerts.push(period.endTime ? `${period.name}에 비` : `${period.name}길 비`);
+  }
   if (colder) alerts.push('어제보다 쌀쌀해요');
   if (warmest - worst.feelsLike >= 8) alerts.push('시간대별 차이가 커요');
   if (wind) alerts.push('바람이 강해요');
 
   let backdrop: Backdrop = 'clear';
   let condition = worst.code <= 1 ? '맑음' : '흐림';
-  if (snow) { backdrop = 'snow'; condition = '눈'; }
+  if (snow) { backdrop = 'snow'; condition = rain.length ? '눈·비 예보' : '눈'; }
   else if (rain.length) { backdrop = 'rain'; condition = '비 예보'; }
   else if (wind) { backdrop = 'wind'; condition = '강한 바람'; }
   else if (sun) { backdrop = 'sunlight'; condition = '강한 햇빛'; }

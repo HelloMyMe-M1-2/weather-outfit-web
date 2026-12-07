@@ -35,12 +35,17 @@ test('matches target dates and times, selects clothing and background independen
   assert.equal(result.periods[0].forecast?.feelsLike, 3);
 });
 
-test('shows a period-specific umbrella alert without dropping winter layers', () => {
+test('shows the umbrella on the winter character and in the recommendation without dropping winter layers', () => {
   const result = recommend([
     hour(`${day}T08:00`, 5), hour(`${day}T18:00`, 7, { code: 61 }),
   ], day, trips, 0);
-  assert.equal(result?.outfit.asset, 'wind');
-  assert.deepEqual(result?.alerts, ['퇴근길 우산']);
+  assert.equal(result?.outfit.asset, 'winter-rain');
+  assert.equal(result?.outfit.outer, '숏패딩');
+  assert.match(result?.outfit.headline ?? '', /우산/);
+  assert.match(result?.outfit.accessory ?? '', /우산/);
+  assert.equal(result?.backdrop, 'rain');
+  assert.deepEqual(result?.alerts, ['퇴근길 비']);
+  assert.equal(readFileSync(new URL('../public/assets/character/character-winter-rain.webp', import.meta.url)).subarray(8, 12).toString(), 'WEBP');
 });
 
 test('uses the rain probability for the hour of the trip and picks a snow background', () => {
@@ -48,13 +53,14 @@ test('uses the rain probability for the hour of the trip and picks a snow backgr
     hour(`${day}T08:00`, 20), hour(`${day}T09:00`, 20, { rainChance: 70 }),
     hour(`${day}T18:00`, 20, { rainChance: 90 }), hour(`${day}T19:00`, 20),
   ], day, trips, 0);
-  assert.deepEqual(result?.alerts, ['출근길 우산']);
+  assert.deepEqual(result?.alerts, ['출근길 비']);
   assert.equal(result?.outfit.asset, 'rain');
   const snow = recommend([hour(`${day}T08:00`, 1, { code: 71 })], day, trips, 0);
   assert.equal(snow?.backdrop, 'snow');
+  assert.equal(snow?.outfit.asset, 'wind');
   assert.deepEqual(snow?.alerts, ['눈길 주의']);
   const lateTrip = recommend([hour(`${day}T23:00`, 17), hour('2026-12-08T00:00', 17, { rainChance: 70 })], day, [{ name: '퇴근', time: '23:30' }], 0);
-  assert.deepEqual(lateTrip?.alerts, ['퇴근길 우산']);
+  assert.deepEqual(lateTrip?.alerts, ['퇴근길 비']);
 });
 
 test('uses a real bundled character for each threshold and leaves missing periods explicit', () => {
@@ -87,7 +93,7 @@ test('uses the coldest sample inside the selected blocks and checks rain through
   ], day, trips, 0);
   assert.equal(result?.periods[0].forecast?.feelsLike, 6);
   assert.deepEqual(result?.alerts, ['저녁에 비', '시간대별 차이가 커요']);
-  assert.equal(result?.outfit.asset, 'wind');
+  assert.equal(result?.outfit.asset, 'winter-rain');
 });
 
 test('expires a today-only schedule at Seoul midnight and keeps the daily schedule', () => {
