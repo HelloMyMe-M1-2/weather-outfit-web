@@ -1,20 +1,36 @@
 import { locations, shiftDay } from './weather.ts';
 import type { LocationId } from './weather.ts';
 import type { Feedback } from './recommendation.ts';
+import type { OutingSchedule } from './outings.ts';
 
-export interface Preferences {
+export interface Preferences extends OutingSchedule {
   location: LocationId;
-  departure: string;
-  returnTime: string;
   warmth: number;
+  motion: boolean;
+  calibrated: boolean;
+  todaySchedule?: { day: string; value: OutingSchedule };
   seenDays: string[];
   promptedDay?: string;
   feedback?: { day: string; answer: Feedback; before: number; after: number };
 }
 
 export const defaults: Preferences = {
-  location: 'seoul', departure: '08:00', returnTime: '18:00', warmth: 0, seenDays: [],
+  location: 'seoul', departure: '08:00', returnTime: '18:00', warmth: 0, motion: true, calibrated: false, seenDays: [],
 };
+
+export function activeSchedule(settings: Preferences, day: string): OutingSchedule {
+  if (settings.todaySchedule?.day === day) return settings.todaySchedule.value;
+  const { departure, returnTime, outingBlocks } = settings;
+  return { departure, returnTime, outingBlocks };
+}
+
+export function warmthDescription(warmth: number): string {
+  if (warmth >= 3) return '보통보다 추위를 많이 타는 편';
+  if (warmth > 0) return '보통보다 추위를 조금 더 타는 편';
+  if (warmth <= -3) return '보통보다 더위를 많이 타는 편';
+  if (warmth < 0) return '보통보다 더위를 조금 더 타는 편';
+  return '추위와 더위에 보통인 편';
+}
 
 export function loadStored<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T; }

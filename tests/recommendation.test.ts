@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { canGiveFeedback, currentWarmth, defaults, recordFeedback, setDaySeen } from '../src/preferences.ts';
+import { activeSchedule, canGiveFeedback, currentWarmth, defaults, recordFeedback, setDaySeen } from '../src/preferences.ts';
+import type { Preferences } from '../src/preferences.ts';
+import { selectedTrips } from '../src/outings.ts';
 import { recommend } from '../src/recommendation.ts';
-import { dateKey, shiftDay } from '../src/weather.ts';
+import { dateKey, isNight, shiftDay } from '../src/weather.ts';
 import type { ForecastHour } from '../src/weather.ts';
 
 const day = '2026-12-07';
@@ -26,7 +28,8 @@ test('matches target dates and times, selects clothing and background independen
   assert.ok(result);
   assert.equal(result.backdrop, 'sunlight');
   assert.equal(result.outfit.asset, 'wind');
-  assert.deepEqual(result.outfit.clothing, ['패딩', '목도리']);
+  assert.equal(result.outfit.outer, '숏패딩');
+  assert.equal(result.outfit.accessory, '목도리');
   assert.deepEqual(result.alerts, ['어제보다 쌀쌀해요']);
   assert.equal(result.periods[0].forecast?.feelsLike, 3);
 });
@@ -73,4 +76,27 @@ test('applies feedback once, on the following Seoul day, without altering foreca
   const result = recommend([hour(`${day}T08:00`, 7)], day, trips, currentWarmth(voted, '2026-12-08'));
   assert.equal(result?.outfit.asset, 'wind');
   assert.equal(result?.periods[0].forecast?.feelsLike, 7);
+});
+
+test('uses the coldest sample inside the selected blocks and checks rain throughout each block', () => {
+  const trips = selectedTrips({ ...defaults, outingBlocks: ['evening'] });
+  const result = recommend([
+    hour(`${day}T18:00`, 14), hour(`${day}T19:00`, 10), hour(`${day}T20:00`, 6),
+    hour(`${day}T21:00`, 9), hour(`${day}T22:00`, 11, { rainChance: 80 }),
+  ], day, trips, 0);
+  assert.equal(result?.periods[0].forecast?.feelsLike, 6);
+  assert.deepEqual(result?.alerts, ['저녁에 비', '시간대별 차이가 커요']);
+  assert.equal(result?.outfit.asset, 'wind');
+});
+
+test('expires a today-only schedule at Seoul midnight and keeps the daily schedule', () => {
+  const settings: Preferences = { ...defaults, todaySchedule: { day, value: { ...defaults, outingBlocks: ['night'] } } };
+  assert.deepEqual(selectedTrips(activeSchedule(settings, day)).map(({ name }) => name), ['밤']);
+  assert.deepEqual(selectedTrips(activeSchedule(settings, shiftDay(day, 1))).map(({ name }) => name), ['출근', '퇴근']);
+});
+
+test('changes the scene at the selected region sunset in Seoul time', () => {
+  const forecast = { location: 'seoul' as const, fetchedAt: '', hours: [], daylight: { sunrise: `${day}T07:33`, sunset: `${day}T17:14` } };
+  assert.equal(isNight(forecast, new Date(`${day}T08:13:00Z`)), false);
+  assert.equal(isNight(forecast, new Date(`${day}T08:14:00Z`)), true);
 });

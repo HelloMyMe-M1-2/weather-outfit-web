@@ -28,6 +28,7 @@ export interface Forecast {
   location: LocationId;
   fetchedAt: string;
   hours: ForecastHour[];
+  daylight?: { sunrise: string; sunset: string };
 }
 
 const forecastFields = [
@@ -37,6 +38,9 @@ const forecastFields = [
 
 const dateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const clockFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
 function finite(value: unknown): number | null {
@@ -54,17 +58,23 @@ export function shiftDay(day: string, offset: number): string {
   return dateKey(date);
 }
 
+export function isNight(forecast: Forecast, now: Date): boolean {
+  if (!forecast.daylight) return false;
+  const localTime = `${dateKey(now)}T${clockFormatter.format(now)}`;
+  return localTime < forecast.daylight.sunrise || localTime >= forecast.daylight.sunset;
+}
+
 export async function fetchForecast(location: LocationId, signal?: AbortSignal): Promise<Forecast> {
   const place = locations[location];
   const url = new URL('https://api.open-meteo.com/v1/forecast');
   url.search = new URLSearchParams({
     latitude: String(place.latitude), longitude: String(place.longitude), timezone: TIME_ZONE,
-    hourly: forecastFields.join(','), past_days: '1', forecast_days: '2',
+    hourly: forecastFields.join(','), daily: 'sunrise,sunset', past_days: '1', forecast_days: '2',
   }).toString();
 
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`Forecast HTTP ${response.status}`);
-  const { hourly } = await response.json() as { hourly?: Record<string, unknown[]> };
+  const { hourly, daily } = await response.json() as { hourly?: Record<string, unknown[]>; daily?: Record<string, unknown[]> };
   if (!Array.isArray(hourly?.time)) throw new Error('Missing forecast hours');
 
   const hours = hourly.time.flatMap((time, index): ForecastHour[] => {
@@ -79,8 +89,13 @@ export async function fetchForecast(location: LocationId, signal?: AbortSignal):
       sunshine: finite(hourly.shortwave_radiation?.[index]),
     }];
   });
-  if (!hours.some((hour) => hour.time.startsWith(dateKey(new Date())))) {
+  const day = dateKey(new Date());
+  if (!hours.some((hour) => hour.time.startsWith(day))) {
     throw new Error('Missing current day forecast');
   }
-  return { location, fetchedAt: new Date().toISOString(), hours };
+  const index = daily?.time?.indexOf(day) ?? -1;
+  const sunrise = daily?.sunrise?.[index];
+  const sunset = daily?.sunset?.[index];
+  const daylight = typeof sunrise === 'string' && typeof sunset === 'string' ? { sunrise, sunset } : undefined;
+  return { location, fetchedAt: new Date().toISOString(), hours, daylight };
 }

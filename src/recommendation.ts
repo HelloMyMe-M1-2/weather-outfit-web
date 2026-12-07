@@ -5,30 +5,49 @@ export type Feedback = 'cold' | 'fine' | 'hot';
 export type Backdrop = 'clear' | 'wind' | 'sunlight' | 'rain' | 'humidity' | 'snow' | 'cloudy';
 
 const outfits = {
-  winter: { asset: 'wind', headline: '패딩에 목도리까지', clothing: ['패딩', '목도리'] },
-  rain: { asset: 'rain', headline: '방수 겉옷에 우산까지', clothing: ['방수 겉옷', '긴팔', '우산'] },
-  jacket: { asset: 'default', headline: '긴팔에 재킷 하나', clothing: ['가벼운 재킷', '긴팔'] },
-  layers: { asset: 'humidity', headline: '얇은 옷을 한 겹 더', clothing: ['얇은 겉옷', '긴팔'] },
-  summer: { asset: 'sunlight', headline: '반팔로 가볍게', clothing: ['반팔', '선글라스'] },
+  winter: { asset: 'wind', headline: '패딩에 목도리까지', outer: '숏패딩', top: null, accessory: '목도리' },
+  rain: { asset: 'rain', headline: '방수 겉옷에 우산까지', outer: '방수 겉옷', top: null, accessory: '우산' },
+  jacket: { asset: 'default', headline: '긴팔에 재킷 하나', outer: '가벼운 재킷', top: '긴팔', accessory: null },
+  layers: { asset: 'humidity', headline: '긴팔에 얇은 겉옷', outer: '얇은 겉옷', top: '긴팔', accessory: null },
+  summer: { asset: 'sunlight', headline: '반팔로 가볍게', outer: null, top: '반팔', accessory: '선글라스' },
 } as const;
 
 export interface Trip {
   name: string;
   time: string;
+  endTime?: string;
 }
 
 export interface TripWeather extends Trip {
   forecast: ForecastHour | null;
-  rainChance: number | null;
+  rain: boolean;
+  observations: ForecastHour[];
 }
 
-function tripWeather(hours: ForecastHour[], day: string, trip: Trip): TripWeather {
-  const start = trip.time.slice(0, 2);
-  const end = start === '23' ? `${shiftDay(day, 1)}T00:00` : `${day}T${String(Number(start) + 1).padStart(2, '0')}:00`;
-  const forecast = hours.find((sample) => sample.time === `${day}T${start}:00`) ?? null;
-  // Hourly precipitation probability describes the hour ending at the listed time.
-  const rainChance = hours.find((sample) => sample.time === end)?.rainChance ?? null;
-  return { ...trip, forecast, rainChance };
+function hourKey(day: string, hour: number): string {
+  const hourDay = hour >= 24 ? shiftDay(day, 1) : day;
+  return `${hourDay}T${String(hour % 24).padStart(2, '0')}:00`;
+}
+
+function coldest(samples: ForecastHour[]): ForecastHour | null {
+  return samples.reduce<ForecastHour | null>((lowest, sample) => !lowest || sample.feelsLike < lowest.feelsLike ? sample : lowest, null);
+}
+
+function tripWeather(hours: Map<string, ForecastHour>, day: string, trip: Trip): TripWeather {
+  const start = Number(trip.time.slice(0, 2));
+  const end = trip.endTime ? Number(trip.endTime.slice(0, 2)) : start + 1;
+  const hoursToCheck = end > start ? end - start : end + 24 - start;
+  const observations: ForecastHour[] = [];
+  let rain = false;
+  for (let hour = start; hour < start + hoursToCheck; hour++) {
+    const forecast = hours.get(hourKey(day, hour));
+    if (!forecast) continue;
+    observations.push(forecast);
+    // Hourly precipitation probability describes the hour ending at the listed time.
+    const probability = hours.get(hourKey(day, hour + 1))?.rainChance ?? null;
+    rain ||= isRain(forecast, probability);
+  }
+  return { ...trip, forecast: coldest(observations), rain, observations };
 }
 
 const snowCodes = new Set([71, 73, 75, 77, 85, 86]);
@@ -39,19 +58,20 @@ function isRain(hour: ForecastHour, rainChance: number | null): boolean {
 }
 
 export function recommend(hours: ForecastHour[], day: string, trips: Trip[], warmth: number) {
-  const periods = trips.map((trip) => tripWeather(hours, day, trip));
-  const samples = periods.flatMap(({ forecast }) => forecast ? [forecast] : []);
-  if (!samples.length) return null;
+  const hourly = new Map(hours.map((hour) => [hour.time, hour]));
+  const periods = trips.map((trip) => tripWeather(hourly, day, trip));
+  const samples = periods.flatMap(({ observations }) => observations);
+  const worst = coldest(samples);
+  if (!worst) return null;
 
-  const worst = samples.reduce((coldest, sample) => sample.feelsLike < coldest.feelsLike ? sample : coldest);
   const warmest = Math.max(...samples.map((sample) => sample.feelsLike));
   const yesterdayKey = shiftDay(day, -1);
-  const comparable = trips.map((trip) => tripWeather(hours, yesterdayKey, trip).forecast);
+  const comparable = trips.map((trip) => tripWeather(hourly, yesterdayKey, trip).forecast);
   const yesterday = comparable.every((hour) => hour !== null)
     ? Math.min(...comparable.map((hour) => hour!.feelsLike))
     : null;
-  const colder = yesterday !== null && samples.length === periods.length && yesterday - worst.feelsLike >= 4;
-  const rain = periods.filter(({ forecast, rainChance }) => forecast && isRain(forecast, rainChance));
+  const colder = yesterday !== null && periods.every(({ forecast }) => forecast !== null) && yesterday - worst.feelsLike >= 4;
+  const rain = periods.filter((period) => period.rain);
   const snow = samples.some(({ code }) => snowCodes.has(code));
   const wind = samples.some((sample) => (sample.wind ?? 0) >= 23);
   const sun = samples.some((sample) => (sample.sunshine ?? 0) >= 650);
@@ -63,7 +83,10 @@ export function recommend(hours: ForecastHour[], day: string, trips: Trip[], war
     ? outfits.jacket : perceived <= 21 ? outfits.layers : outfits.summer;
   const alerts: string[] = [];
   if (snow) alerts.push('눈길 주의');
-  if (rain.length) alerts.push(rain.length === 1 ? `${rain[0].name}길 우산` : '외출할 때 우산');
+  if (rain.length === 1) {
+    const period = rain[0];
+    alerts.push(period.endTime ? `${period.name}에 비` : `${period.name}길 우산`);
+  } else if (rain.length && outfit !== outfits.rain) alerts.push('외출할 때 우산');
   if (colder) alerts.push('어제보다 쌀쌀해요');
   if (warmest - worst.feelsLike >= 8) alerts.push('시간대별 차이가 커요');
   if (wind) alerts.push('바람이 강해요');
