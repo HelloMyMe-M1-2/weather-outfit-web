@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { canGiveFeedback, currentWarmth, defaults, recordFeedback, setDaySeen } from '../src/preferences.ts';
+import { recommend } from '../src/recommendation.ts';
+import { dateKey, shiftDay } from '../src/weather.ts';
+import type { ForecastHour } from '../src/weather.ts';
+
+const day = '2026-12-07';
+const trips = [{ name: '출근', time: '08:30' }, { name: '퇴근', time: '18:00' }];
+
+function hour(time: string, feelsLike: number, changes: Partial<ForecastHour> = {}): ForecastHour {
+  return { time, feelsLike, code: 0, rainChance: 0, wind: 0, humidity: 55, sunshine: 0, ...changes };
+}
+
+test('uses the Seoul calendar across midnight and year boundaries', () => {
+  assert.equal(dateKey(new Date('2026-12-31T15:00:00Z')), '2027-01-01');
+  assert.equal(shiftDay('2027-01-01', -1), '2026-12-31');
+});
+
+test('matches target dates and times, selects clothing and background independently', () => {
+  const result = recommend([
+    hour('2026-12-06T08:00', 22), hour('2026-12-06T18:00', 22),
+    hour(`${day}T08:00`, 3, { sunshine: 800 }), hour(`${day}T18:00`, 7),
+  ], day, trips, 0);
+  assert.ok(result);
+  assert.equal(result.backdrop, 'sunlight');
+  assert.equal(result.outfit.asset, 'wind');
+  assert.deepEqual(result.outfit.clothing, ['패딩', '목도리']);
+  assert.deepEqual(result.alerts, ['어제보다 쌀쌀해요']);
+  assert.equal(result.periods[0].forecast?.feelsLike, 3);
+});
+
+test('shows a period-specific umbrella alert without dropping winter layers', () => {
+  const result = recommend([
+    hour(`${day}T08:00`, 5), hour(`${day}T18:00`, 7, { code: 61 }),
+  ], day, trips, 0);
+  assert.equal(result?.outfit.asset, 'wind');
+  assert.deepEqual(result?.alerts, ['퇴근길 우산']);
+});
+
+test('uses the rain probability for the hour of the trip and picks a snow background', () => {
+  const result = recommend([
+    hour(`${day}T08:00`, 20), hour(`${day}T09:00`, 20, { rainChance: 70 }),
+    hour(`${day}T18:00`, 20, { rainChance: 90 }), hour(`${day}T19:00`, 20),
+  ], day, trips, 0);
+  assert.deepEqual(result?.alerts, ['출근길 우산']);
+  assert.equal(result?.outfit.asset, 'rain');
+  const snow = recommend([hour(`${day}T08:00`, 1, { code: 71 })], day, trips, 0);
+  assert.equal(snow?.backdrop, 'snow');
+  assert.deepEqual(snow?.alerts, ['눈길 주의']);
+  const lateTrip = recommend([hour(`${day}T23:00`, 17), hour('2026-12-08T00:00', 17, { rainChance: 70 })], day, [{ name: '퇴근', time: '23:30' }], 0);
+  assert.deepEqual(lateTrip?.alerts, ['퇴근길 우산']);
+});
+
+test('uses a real bundled character for each threshold and leaves missing periods explicit', () => {
+  for (const [temperature, asset] of [[6, 'wind'], [7, 'default'], [14, 'default'], [15, 'humidity'], [21, 'humidity'], [22, 'sunlight']] as const) {
+    const result = recommend([hour(`${day}T08:00`, temperature)], day, trips, 0);
+    assert.equal(result?.outfit.asset, asset);
+    assert.equal(result?.periods[1].forecast, null);
+    assert.equal(readFileSync(new URL(`../public/assets/character/character-${asset}.webp`, import.meta.url)).subarray(8, 12).toString(), 'WEBP');
+  }
+  assert.equal(recommend([hour('2026-12-06T08:00', 4)], day, trips, 0), null);
+});
+
+test('applies feedback once, on the following Seoul day, without altering forecast numbers', () => {
+  const settings = setDaySeen(defaults, shiftDay(day, -1));
+  assert.equal(canGiveFeedback(settings, day), true);
+  const voted = recordFeedback(settings, day, 'cold');
+  assert.equal(recordFeedback(voted, day, 'hot'), voted);
+  assert.equal(currentWarmth(voted, day), 0);
+  assert.equal(currentWarmth(voted, '2026-12-08'), 1);
+  const result = recommend([hour(`${day}T08:00`, 7)], day, trips, currentWarmth(voted, '2026-12-08'));
+  assert.equal(result?.outfit.asset, 'wind');
+  assert.equal(result?.periods[0].forecast?.feelsLike, 7);
+});
