@@ -63,7 +63,9 @@ function App() {
   const locationLabel = currentArea ? '현재 위치' : locations[settings.location].name;
   const { forecast, status } = useForecast(currentArea ?? settings.location, day, refresh);
   const schedule = activeSchedule(settings, day);
-  const recommendation = forecast && recommend(forecast.hours, day, selectedTrips(schedule), currentWarmth(settings, day));
+  const trips = selectedTrips(schedule);
+  const warmth = currentWarmth(settings, day);
+  const recommendation = forecast && recommend(forecast.hours, day, trips, warmth);
   const night = forecast && isNight(forecast, now);
   const showBlockTimes = Boolean(schedule.outingBlocks?.length);
   const hasRecommendation = Boolean(recommendation);
@@ -110,7 +112,8 @@ function App() {
           onManualLocation={(location) => setSettings((current) => ({ ...current, location, locationMode: 'manual' }))}
           onSchedule={saveSchedule}
           onWarmth={(warmth) => setSettings((current) => ({ ...current, warmth, calibrated: true }))}
-          onMotion={(motion) => setSettings((current) => ({ ...current, motion }))} />
+          onMotion={(motion) => setSettings((current) => ({ ...current, motion }))}
+          previewOutfit={(preference) => forecast ? recommend(forecast.hours, day, trips, preference + warmth - settings.warmth)?.outfit ?? null : null} />
       </div>
     </header>
 

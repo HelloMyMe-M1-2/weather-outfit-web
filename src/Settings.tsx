@@ -5,10 +5,12 @@ import { blockIds, outingBlocks } from './outings.ts';
 import type { BlockId, OutingSchedule } from './outings.ts';
 import { activeSchedule, currentWarmth, warmthDescription } from './preferences.ts';
 import type { Preferences } from './preferences.ts';
+import type { recommend } from './recommendation.ts';
 import { locations } from './weather.ts';
 import type { LocationId } from './weather.ts';
 
 type Panel = 'overview' | 'location' | 'outing' | 'warmth';
+type OutfitPreview = NonNullable<ReturnType<typeof recommend>>['outfit'];
 const titles: Record<Panel, string> = { overview: '설정', location: '예보 지역', outing: '외출 시간', warmth: '체감 기준' };
 
 interface SettingsProps {
@@ -21,6 +23,7 @@ interface SettingsProps {
   onSchedule: (schedule: OutingSchedule, daily: boolean) => void;
   onWarmth: (warmth: number) => void;
   onMotion: (motion: boolean) => void;
+  previewOutfit: (warmth: number) => OutfitPreview | null;
 }
 
 const quickOutings = [
@@ -120,7 +123,7 @@ export function Settings(props: SettingsProps) {
           </div>
         </div>}
         {panel === 'outing' && <OutingPanel schedule={schedule} daily={!todayOnly} onApply={(next, daily) => { props.onSchedule(next, daily); go('overview'); }} />}
-        {panel === 'warmth' && <WarmthPanel value={value} day={day} onApply={(warmth) => { props.onWarmth(warmth); go('overview'); }} />}
+        {panel === 'warmth' && <WarmthPanel value={value} previewOutfit={props.previewOutfit} onApply={(warmth) => { props.onWarmth(warmth); go('overview'); }} />}
       </div>
     </dialog>
   </>;
@@ -155,20 +158,25 @@ function OutingPanel({ schedule, daily, onApply }: { schedule: OutingSchedule; d
   </PanelForm>;
 }
 
-function WarmthPanel({ value, day, onApply }: { value: Preferences; day: string; onApply: (warmth: number) => void }) {
+const warmthSteps = [-4, -2, 0, 2, 4];
+
+function WarmthPanel({ value, previewOutfit, onApply }: { value: Preferences; previewOutfit: SettingsProps['previewOutfit']; onApply: (warmth: number) => void }) {
   const [warmth, setWarmth] = useState(value.warmth);
-  const [sampled, setSampled] = useState<number | null>(null);
-  const summary = warmthDescription(warmth + currentWarmth(value, day) - value.warmth);
+  const summary = warmthDescription(warmth, true);
+  const step = warmthSteps.findIndex((value) => warmthDescription(value, true) === summary);
+  const lighter = warmthSteps[step - 1];
+  const warmer = warmthSteps[step + 1];
+  const preview = previewOutfit(warmth);
+
   return <PanelForm onSubmit={() => onApply(warmth)}>
-    {!value.calibrated && <div className="calibration">
-      <img src="/assets/character/character-default.webp" width="460" height="700" alt="" />
-      <div><strong>체감 12°</strong><p>긴팔에 가벼운 재킷을 입으면 어때요?</p></div>
-      <div className="mode-picker" role="group" aria-label="예시 날씨 체감 선택">
-        {[{ label: '더워요', warmth: -2 }, { label: '적당해요', warmth: 0 }, { label: '추워요', warmth: 2 }].map((choice) => <button key={choice.label} type="button" aria-pressed={sampled === choice.warmth} onClick={() => { setSampled(choice.warmth); setWarmth(choice.warmth); }}>{choice.label}</button>)}
-      </div>
-    </div>}
-    <label className="warmth-label" htmlFor="warmth">{summary}</label>
-    <input id="warmth" type="range" name="warmth" min="-4" max="4" value={warmth} aria-label="체감 기준 조정" aria-valuetext={summary} onChange={(event) => { setSampled(null); setWarmth(event.target.valueAsNumber); }} />
-    <div className="range-labels"><span>더위를 타요</span><span>추위를 타요</span></div>
+    {preview && <figure className="warmth-preview">
+      <img key={preview.asset} src={`/assets/character/character-${preview.asset}.webp`} width="460" height="700" alt="" />
+      <figcaption><span>오늘의 옷차림 미리보기</span><strong>{preview.headline}</strong></figcaption>
+    </figure>}
+    <div className="warmth-adjust" role="group" aria-label="추천 옷차림 조정">
+      <button type="button" disabled={lighter === undefined} onClick={() => setWarmth(lighter)}>가볍게</button>
+      <output aria-label="체감 기준">{summary}</output>
+      <button type="button" disabled={warmer === undefined} onClick={() => setWarmth(warmer)}>따뜻하게</button>
+    </div>
   </PanelForm>;
 }
