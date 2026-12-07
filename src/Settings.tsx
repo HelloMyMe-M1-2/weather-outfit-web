@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { MorningPushPanel, useMorningPush } from './MorningPush.tsx';
 import type { LocationStatus } from './geolocation.ts';
 import { blockIds, outingBlocks } from './outings.ts';
 import type { BlockId, OutingSchedule } from './outings.ts';
@@ -9,9 +10,9 @@ import type { recommend } from './recommendation.ts';
 import { locations } from './weather.ts';
 import type { LocationId } from './weather.ts';
 
-type Panel = 'overview' | 'location' | 'outing' | 'warmth';
+type Panel = 'overview' | 'location' | 'outing' | 'warmth' | 'push';
 type OutfitPreview = NonNullable<ReturnType<typeof recommend>>['outfit'];
-const titles: Record<Panel, string> = { overview: '설정', location: '예보 지역', outing: '외출 시간', warmth: '체감 기준' };
+const titles: Record<Panel, string> = { overview: '설정', location: '예보 지역', outing: '외출 시간', warmth: '체감 기준', push: '아침 옷차림 알림' };
 
 interface SettingsProps {
   value: Preferences;
@@ -71,6 +72,7 @@ export function Settings(props: SettingsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [panel, setPanel] = useState<Panel>('overview');
+  const push = useMorningPush(value);
   const schedule = activeSchedule(value, day);
   const todayOnly = value.todaySchedule?.day === day;
 
@@ -109,6 +111,7 @@ export function Settings(props: SettingsProps) {
           <div className="setting-list">
             <SettingRow label="예보 지역" summary={locationLabel} onClick={() => go('location')} />
             <SettingRow label="외출 시간" summary={timeSummary + (todayOnly ? ' (오늘)' : '')} onClick={() => go('outing')} />
+            <SettingRow label="아침 옷차림 알림" summary={push.saved ? `매일 ${push.saved.time}` : '꺼짐'} onClick={() => go('push')} />
             <SettingRow label="체감 기준" summary={value.calibrated ? warmthDescription(currentWarmth(value, day), true) : '맞추기'} onClick={() => go('warmth')} />
           </div>
           <label className="setting-row motion-row"><span className="row-label">배경 움직임</span><input className="motion-switch" type="checkbox" role="switch" checked={value.motion} onChange={(event) => props.onMotion(event.target.checked)} /></label>
@@ -129,6 +132,7 @@ export function Settings(props: SettingsProps) {
             </button>)}
           </div>
         </div>}
+        {panel === 'push' && <MorningPushPanel push={push} location={value.location} />}
         {panel === 'outing' && <OutingPanel schedule={schedule} daily={!todayOnly} onApply={(next, daily) => { props.onSchedule(next, daily); go('overview'); }} />}
         {panel === 'warmth' && <WarmthPanel value={value} previewOutfit={props.previewOutfit} onApply={(warmth) => { props.onWarmth(warmth); go('overview'); }} />}
       </div>

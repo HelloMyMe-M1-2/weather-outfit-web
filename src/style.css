@@ -218,3 +218,25 @@ h2 { font-size: .96rem; font-weight: 700; letter-spacing: -.023em; }
   .scene { padding: 10px 10px 11px; }
   .character { height: 100%; max-height: 292px; min-height: 0; }
 }
+
+.push-intro, .push-help, .push-status { margin: 0; line-height: 1.55; }
+.push-help, .push-status { font-size: .83rem; }
+.push-help { color: var(--muted, #605d58); }
+.push-list .setting-row { justify-content: space-between; }
+.push-list select {
+  min-width: 6rem;
+  border: 0;
+  padding: .45rem .5rem;
+  border-radius: .45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .92rem;
+}
+.push-footer { display: grid; gap: .7rem; }
+.push-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
+.push-actions button { min-height: 44px; }
+.push-off { margin-left: auto; }
+.push-actions button:disabled { opacity: .45; }
+.notice-home, .notice-current { text-decoration: none; }
+.notice-current { display: inline-flex; align-items: center; min-height: 44px; }

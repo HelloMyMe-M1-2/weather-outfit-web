@@ -20,3 +20,9 @@ npm run preview
 
 - [구현 설계와 배포 검증 기준](docs/implementation.md)
 - [HMM v0.7 캐릭터·배경 자산 출처](https://hmm-alarm-v07-preview.roamingthrush16.chatgpt.site/)
+
+## 아침 옷차림 알림 배포
+
+`npm run build:sites`로 ChatGPT Sites용 Worker와 D1 마이그레이션을 빌드한다. Site의 서버 환경에 `PUSH_PUBLIC_KEY`, `PUSH_PRIVATE_KEY`, `PUSH_SUBJECT`, `PUSH_DISPATCH_KEY`를 설정한다. 같은 발송 키를 GitHub 저장소의 `HMM_PUSH_DISPATCH_KEY`로 등록한다. `PUSH_SUBJECT`는 연락 가능한 HTTPS 주소 또는 메일 주소다. 키는 커밋하지 않고 기존 구독을 유지하는 동안 VAPID 키 쌍을 보존한다.
+
+설정에서 알림을 허용한 기기만 등록된다. 알림은 한국 시간 06:00–10:30 중 30분 간격으로 선택할 수 있고, 선택한 지역과 앱의 외출 시간·체감 기준으로 옷차림을 계산한다. 서버에 기기 GPS는 보내지 않는다. GitHub Actions가 06:07–10:52에 15분 간격으로 발송을 확인한다. 선택 시각부터 45분이 지나면 해당 발송을 건너뛰고, 하루 한 번만 보낸다. 알림으로 받은 옷차림은 48시간 동안 다시 볼 수 있다. 테스트 발송과 실제 잠금 화면 수신은 iOS 홈 화면 웹 앱과 Android Chrome에서 각각 확인한다.

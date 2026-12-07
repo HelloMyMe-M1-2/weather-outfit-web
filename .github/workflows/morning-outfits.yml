@@ -1,0 +1,26 @@
+name: Morning outfit notifications
+
+on:
+  schedule:
+    # Korea time 06:07–10:52. Offset from the top of the hour.
+    - cron: '7,22,37,52 21-23,0-1 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: morning-outfit-notifications
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send due outfit notifications
+        env:
+          PUSH_DISPATCH_KEY: ${{ secrets.HMM_PUSH_DISPATCH_KEY }}
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 110 \
+            --header "Authorization: Bearer ${PUSH_DISPATCH_KEY}" \
+            --request POST https://hmm-weather-qa.bloomingglint4.chatgpt.site/api/push/dispatch

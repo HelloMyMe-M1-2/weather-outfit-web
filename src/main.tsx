@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { NotificationView } from './NotificationView.tsx';
+import { OutfitScene } from './OutfitScene.tsx';
 import { Settings } from './Settings.tsx';
 import { useCurrentLocation } from './geolocation.ts';
 import { selectedTrips } from './outings.ts';
@@ -67,7 +69,7 @@ function App() {
   const trips = selectedTrips(schedule);
   const warmth = currentWarmth(settings, day);
   const recommendation = forecast && recommend(forecast.hours, day, trips, warmth);
-  const night = forecast && isNight(forecast, now);
+  const night = forecast ? isNight(forecast, now) : false;
   const showBlockTimes = Boolean(schedule.outingBlocks?.length);
   const hasRecommendation = Boolean(recommendation);
 
@@ -130,18 +132,7 @@ function App() {
           {recommendation.alerts.map((alert) => <li key={alert}>{alert}</li>)}
         </ul>}
       </section>
-      <figure className="outfit" aria-label="추천 의류와 소품">
-        <div className={`scene scene-${recommendation.backdrop}${night ? ' scene-night' : ''}${settings.motion ? ' scene-motion' : ''}`}>
-          {recommendation.backdrop !== 'snow' && recommendation.backdrop !== 'cloudy' && <img className="backdrop" src={`/assets/weather/weather-${recommendation.backdrop}.webp`} alt="" />}
-          <span className="condition">{recommendation.condition}</span>
-          <img className="character" src={`/assets/character/character-${recommendation.outfit.asset}.webp`} width="460" height="700" alt="" fetchPriority="high" />
-        </div>
-        <figcaption><dl className="clothing">
-          {recommendation.outfit.outer && <div><dt>겉옷</dt><dd>{recommendation.outfit.outer}</dd></div>}
-          {recommendation.outfit.top && <div><dt>상의</dt><dd>{recommendation.outfit.top}</dd></div>}
-          {recommendation.outfit.accessory && <div><dt>소품</dt><dd>{recommendation.outfit.accessory}</dd></div>}
-        </dl></figcaption>
-      </figure>
+      <OutfitScene display={recommendation} night={night} motion={settings.motion} />
       <section className="details" aria-label="외출 시간대별 체감온도">
         <div className="details-heading"><h2>{showBlockTimes ? '시간대별 최저 체감온도' : '외출할 때 체감온도'}</h2>{status === 'error' && <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>다시 확인</button>}</div>
         <ul className={`periods${showBlockTimes ? ' periods-blocks' : ''}`}>
@@ -176,7 +167,8 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const noticed = new URLSearchParams(location.search).get('notice');
+createRoot(document.getElementById('root')!).render(noticed ? <NotificationView id={noticed} /> : <App />);
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
