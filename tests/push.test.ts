@@ -6,8 +6,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { pushApi } from '../server/push.ts';
 import type { PushEnv } from '../server/push.ts';
-import { dateKey } from '../src/weather.ts';
-import { shiftDay } from '../src/weather.ts';
+import { dateKey, shiftDay } from '../src/weather.ts';
 
 const base = 'https://hmm.example';
 const browserToken = randomBytes(32).toString('base64url');
@@ -31,9 +30,13 @@ function fixtures(now: Date) {
   const day = dateKey(now);
   const time = [shiftDay(day, -1), day, shiftDay(day, 1)].flatMap((date) => Array.from({ length: 24 }, (_, hour) =>
     `${date}T${String(hour).padStart(2, '0')}:00`));
-  return Response.json({ hourly: {
-    time, apparent_temperature: time.map(() => 2), weather_code: time.map((key) => key === `${day}T08:00` ? 61 : 0),
-  } });
+  return {
+    location: 'mangwon',
+    fetchedAt: now.toISOString(),
+    hours: time.map((key) => ({
+      time: key, feelsLike: 2, code: key === `${day}T08:00` ? 61 : 0, rainChance: null, wind: null, humidity: null, sunshine: null,
+    })),
+  };
 }
 
 test('registers, tests and schedules one personalized push with a saved outfit snapshot', async (t) => {
@@ -65,7 +68,6 @@ test('registers, tests and schedules one personalized push with a saved outfit s
   let messages = 0;
   let responseCode = 201;
   t.mock.method(globalThis, 'fetch', async (url: URL | string, init?: RequestInit) => {
-    if (String(url).startsWith('https://api.open-meteo.com/')) return fixtures(registered);
     assert.equal(url, provider);
     assert.equal(init?.redirect, 'manual');
     const headers = new Headers(init?.headers);
@@ -82,8 +84,10 @@ test('registers, tests and schedules one personalized push with a saved outfit s
   assert.equal((await pushApi(request('settings', 'PUT', dispatchToken, settings), env, registered)).status, 409);
   assert.deepEqual(await (await pushApi(request('settings'), env, registered)).json(), { time: '07:30', location: 'mangwon' });
 
-  assert.deepEqual(await (await pushApi(request('test', 'POST'), env, registered)).json(), { accepted: true });
-  assert.equal((await pushApi(request('test', 'POST'), env, registered)).status, 429);
+  assert.equal((await pushApi(request('test', 'POST', browserToken, { forecast: { ...fixtures(registered), location: 'busan' } }), env, registered)).status, 400);
+  const morningTest = () => request('test', 'POST', browserToken, { forecast: fixtures(registered) });
+  assert.deepEqual(await (await pushApi(morningTest(), env, registered)).json(), { accepted: true });
+  assert.equal((await pushApi(morningTest(), env, registered)).status, 429);
   const noticeId = db.prepare('SELECT id FROM push_notices').get()?.id;
   const notice = await (await pushApi(request(`notice?id=${noticeId}`), env, registered)).json();
   assert.equal(notice.location, 'mangwon');
@@ -91,14 +95,17 @@ test('registers, tests and schedules one personalized push with a saved outfit s
   assert.equal(notice.outfit.headline, '패딩에 우산까지');
   assert.equal(notice.periods[0].feelsLike, 2);
 
-  const run = () => pushApi(request('dispatch', 'POST', dispatchToken), env, scheduled);
+  assert.deepEqual(await (await pushApi(request('dispatch', 'GET', dispatchToken), env, scheduled)).json(), { locations: ['mangwon'] });
+  assert.deepEqual(await (await pushApi(request('dispatch', 'POST', dispatchToken, { forecasts: { mangwon: fixtures(registered) } }), env, scheduled)).json(),
+    { sent: 0, failed: 1, scanned: 1 });
+  const run = () => pushApi(request('dispatch', 'POST', dispatchToken, { forecasts: { mangwon: fixtures(scheduled) } }), env, scheduled);
   await Promise.all([run(), run()]);
   await run();
   assert.equal(messages, 2);
   assert.equal((await pushApi(request(`notice?id=${noticeId}`), env, new Date(scheduled.getTime() + 2 * 86_400_000))).status, 404);
 
   responseCode = 410;
-  assert.equal((await pushApi(request('test', 'POST'), env, scheduled)).status, 410);
+  assert.equal((await pushApi(request('test', 'POST', browserToken, { forecast: fixtures(scheduled) }), env, scheduled)).status, 410);
   assert.equal(await (await pushApi(request('settings'), env, scheduled)).json(), null);
   assert.equal((await pushApi(request('settings', 'PUT', browserToken, settings), env, scheduled)).status, 200);
   await run();

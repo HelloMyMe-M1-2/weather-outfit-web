@@ -4,7 +4,7 @@ import { loadStored, storeLocal } from './preferences.ts';
 import type { Preferences } from './preferences.ts';
 import { defaultNotificationTime, notificationTimes } from './push.ts';
 import type { PushProfile, PushSettings } from './push.ts';
-import { locations } from './weather.ts';
+import { fetchForecast, locations } from './weather.ts';
 import type { LocationId } from './weather.ts';
 
 const tokenKey = 'hmm:push-token:v1';
@@ -134,10 +134,11 @@ export function useMorningPush(value: Preferences) {
   }
 
   async function test() {
-    if (!token) throw new PushError(404);
+    if (!token || !saved) throw new PushError(404);
+    const forecast = await fetchForecast(saved.location, AbortSignal.timeout(9000));
     await syncQueue.current;
     await api('settings', 'PATCH', token, { profile: JSON.parse(profile) });
-    await api('test', 'POST', token);
+    await api('test', 'POST', token, { forecast });
   }
 
   return { saved, refresh, enable, disable, test };

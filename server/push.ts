@@ -5,8 +5,8 @@ import type { OutingSchedule } from '../src/outings.ts';
 import { notificationTimes } from '../src/push.ts';
 import type { PushNotice, PushProfile, PushSettings } from '../src/push.ts';
 import { recommend } from '../src/recommendation.ts';
-import { dateKey, fetchForecast, isNight, locations, TIME_ZONE } from '../src/weather.ts';
-import type { Forecast, LocationId } from '../src/weather.ts';
+import { dateKey, isNight, locations, TIME_ZONE } from '../src/weather.ts';
+import type { Forecast, ForecastHour, LocationId } from '../src/weather.ts';
 
 interface Statement {
   bind(...values: (string | number | null)[]): Statement;
@@ -99,7 +99,7 @@ function parseSubscription(value: unknown): PushSubscription | null {
   return { endpoint: endpoint.href, keys: { auth: keys.auth, p256dh: keys.p256dh }, expirationTime: null };
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+async function readBody(request: Request, limit = 8192): Promise<Record<string, unknown> | null> {
   if (request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json') return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -111,7 +111,7 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
       const part = await reader.read();
       if (part.done) break;
       size += part.value.length;
-      if (size > 8192) { await reader.cancel(); return null; }
+      if (size > limit) { await reader.cancel(); return null; }
       body += decoder.decode(part.value, { stream: true });
     }
     return record(JSON.parse(body + decoder.decode()));
@@ -121,6 +121,28 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
 async function deviceId(token: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function forecastHour(value: unknown): value is ForecastHour {
+  const hour = record(value);
+  return Boolean(hour && typeof hour.time === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):00$/.test(hour.time)
+    && typeof hour.feelsLike === 'number' && Number.isFinite(hour.feelsLike) && within(hour.code, 99)
+    && [hour.rainChance, hour.wind, hour.humidity, hour.sunshine].every((field) => field === null || (typeof field === 'number' && Number.isFinite(field))));
+}
+
+function parseForecast(value: unknown, location: LocationId, now: Date): Forecast | null {
+  const data = record(value);
+  if (!data || data.location !== location || typeof data.fetchedAt !== 'string'
+    || !Array.isArray(data.hours) || data.hours.length > 72 || !data.hours.every(forecastHour)) return null;
+  const age = now.getTime() - Date.parse(data.fetchedAt);
+  if (!Number.isFinite(age) || age < -5 * minute || age > 30 * minute) return null;
+  if (!data.hours.some(({ time }) => time.startsWith(dateKey(now)))) return null;
+  const daylight = record(data.daylight);
+  return {
+    location, fetchedAt: data.fetchedAt, hours: data.hours,
+    daylight: typeof daylight?.sunrise === 'string' && typeof daylight.sunset === 'string'
+      ? { sunrise: daylight.sunrise, sunset: daylight.sunset } : undefined,
+  };
 }
 
 function settingsOf(device: Device): PushSettings {
@@ -172,29 +194,33 @@ async function send(env: ReadyEnv, device: Device, notice: PushNotice, now: Date
   return 'retry';
 }
 
-async function dispatch(env: ReadyEnv, now: Date) {
+async function dueDevices(db: ReadyEnv['DB'], now: Date) {
   const day = dateKey(now);
   const until = seoulTime.format(now);
   const since = seoulTime.format(new Date(now.getTime() - 45 * minute));
-  const { results } = await env.DB.prepare(
+  const { results } = await db.prepare(
     `SELECT * FROM push_devices WHERE send_time BETWEEN ? AND ?
        AND strftime('%Y-%m-%dT%H:%M', enabled_at / 1000, 'unixepoch', '+9 hours') < (? || 'T' || send_time)
        AND (sent_day IS NULL OR sent_day < ?) ORDER BY send_time, id LIMIT 25`,
   ).bind(since, until, day, day).all<Device>();
+  return results;
+}
+
+async function dispatch(env: ReadyEnv, now: Date, devices: Device[], supplied: Record<string, unknown>) {
+  const day = dateKey(now);
   await env.DB.prepare('DELETE FROM push_notices WHERE expires_at <= ?').bind(now.getTime()).run();
-  const downloads = new Map<LocationId, Promise<Forecast>>();
+  const forecasts = new Map<LocationId, Forecast | null>();
   let sent = 0;
   let failed = 0;
 
-  for (const device of results) {
+  for (const device of devices) {
     let claim = false;
     try {
-      let forecast = downloads.get(device.location);
-      if (!forecast) {
-        forecast = fetchForecast(device.location, AbortSignal.timeout(6_000));
-        downloads.set(device.location, forecast);
+      if (!forecasts.has(device.location)) {
+        forecasts.set(device.location, parseForecast(supplied[device.location], device.location, now));
       }
-      const notice = snapshot(device, await forecast, now);
+      const forecast = forecasts.get(device.location);
+      const notice = forecast && snapshot(device, forecast, now);
       if (!notice) { failed++; continue; }
       const result = await env.DB.prepare(
         'UPDATE push_devices SET sent_day = ? WHERE id = ? AND send_time = ? AND location = ? AND profile = ? AND subscription = ? AND (sent_day IS NULL OR sent_day < ?)',
@@ -212,7 +238,7 @@ async function dispatch(env: ReadyEnv, now: Date) {
       console.error(claim ? 'HMM push outcome unavailable' : 'HMM forecast or claim unavailable');
     }
   }
-  return { sent, failed, scanned: results.length };
+  return { sent, failed, scanned: devices.length };
 }
 
 export async function pushApi(request: Request, env: PushEnv, now = new Date()): Promise<Response> {
@@ -234,9 +260,13 @@ export async function pushApi(request: Request, env: PushEnv, now = new Date()):
       .bind(id, now.getTime()).first<{ payload: string }>();
     return item ? json(JSON.parse(item.payload)) : fail(404, 'not_found');
   }
-  if (path === '/api/push/dispatch' && method === 'POST') {
+  if (path === '/api/push/dispatch' && (method === 'GET' || method === 'POST')) {
     if (!env.PUSH_DISPATCH_KEY || token !== env.PUSH_DISPATCH_KEY) return fail(401, 'unauthorized');
-    return json(await dispatch(ready, now));
+    const devices = await dueDevices(db, now);
+    if (method === 'GET') return json({ locations: [...new Set(devices.map(({ location }) => location))] });
+    const supplied = record((await readBody(request, 128 * 1024))?.forecasts);
+    if (!supplied) return fail(400, 'invalid_forecasts');
+    return json(await dispatch(ready, now, devices, supplied));
   }
   if (!tokenFormat.test(token)) return fail(401, 'unauthorized');
   const id = await deviceId(token);
@@ -274,19 +304,20 @@ export async function pushApi(request: Request, env: PushEnv, now = new Date()):
   }
   if (path === '/api/push/test' && method === 'POST') {
     if (!device) return fail(404, 'not_found');
+    const forecast = parseForecast((await readBody(request, 16 * 1024))?.forecast, device.location, now);
+    if (!forecast) return fail(400, 'invalid_forecast');
     const result = await db.prepare('UPDATE push_devices SET last_test_at = ? WHERE id = ? AND last_test_at < ?')
       .bind(now.getTime(), id, now.getTime() - 30_000).run();
     if (!result.meta.changes) return fail(429, 'slow_down');
     try {
-      const forecast = await fetchForecast(device.location, AbortSignal.timeout(8_000));
       const notice = snapshot(device, forecast, now);
       if (!notice) return fail(503, 'forecast');
       const outcome = await send(ready, device, notice, now, true);
       if (outcome === 'invalid') return fail(410, 'expired');
       if (outcome === 'retry') return fail(502, 'push_service');
       return json({ accepted: true });
-    } catch {
-      console.error('HMM test push unavailable');
+    } catch (error) {
+      console.error('HMM test push unavailable', error instanceof Error ? error.name : 'UnknownError');
       return fail(503, 'unavailable');
     }
   }
