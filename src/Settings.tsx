@@ -115,6 +115,7 @@ export function Settings(props: SettingsProps) {
             {value.locationMode === 'auto' && locationStatus === 'ready' && <span className="check-mark" aria-label="선택됨">✓</span>}
           </button>
           <p className="location-help" role="status">{locationStatus === 'ready' && value.locationMode === 'manual' ? locationHelp.idle : locationHelp[locationStatus]}</p>
+          <h3 className="settings-section-label">지역 직접 선택</h3>
           <div className="setting-list city-list" aria-label="직접 고를 지역">
             {Object.entries(locations).map(([id, city]) => <button className="setting-row" key={id} type="button" aria-pressed={value.locationMode === 'manual' && id === value.location} onClick={() => props.onManualLocation(id as LocationId)}>
               <span className="row-label">{city.name}</span>
@@ -134,6 +135,9 @@ function OutingPanel({ schedule, daily, onApply }: { schedule: OutingSchedule; d
   const [applyDaily, setApplyDaily] = useState(daily);
   const [byBlocks, setByBlocks] = useState(Boolean(schedule.outingBlocks?.length));
   const selected = draft.outingBlocks ?? [];
+  const ordered = blockIds.filter((id) => selected.includes(id));
+  const selectedTimes = ordered.length === blockIds.length ? '하루 종일'
+    : ordered.map((id) => `${outingBlocks[id].name} ${outingBlocks[id].time}–${outingBlocks[id].endTime}`).join(' · ');
   return <PanelForm disabled={byBlocks && !selected.length} onSubmit={() => onApply({ ...draft, outingBlocks: byBlocks ? selected : undefined }, applyDaily)}>
     <div className="mode-picker" role="group" aria-label="외출 시간 설정 방식">
       <button type="button" aria-pressed={!byBlocks} onClick={() => setByBlocks(false)}>출퇴근 시각</button>
@@ -141,12 +145,15 @@ function OutingPanel({ schedule, daily, onApply }: { schedule: OutingSchedule; d
     </div>
     {byBlocks ? <>
       <div className="quick-outings" role="group" aria-label="외출 시간 빠른 선택">
-        {quickOutings.map(({ label, blocks }) => <button key={label} type="button" onClick={() => setDraft({ ...draft, outingBlocks: blocks })}>{label}</button>)}
+        {quickOutings.map(({ label, blocks }) => <button key={label} type="button" aria-pressed={blocks.length === selected.length && blocks.every((id) => selected.includes(id))} onClick={() => setDraft({ ...draft, outingBlocks: blocks })}>{label}</button>)}
       </div>
-      <fieldset className="setting-list block-list"><legend className="visually-hidden">밖에 있는 시간대</legend>
-        {blockIds.map((id) => <label key={id} className="setting-row"><span className="row-label">{outingBlocks[id].name}</span><span className="row-value">{outingBlocks[id].time}–{outingBlocks[id].endTime}</span><input type="checkbox" checked={selected.includes(id)} onChange={() => setDraft({ ...draft, outingBlocks: selected.includes(id) ? selected.filter((block) => block !== id) : [...selected, id] })} /></label>)}
+      <fieldset className="outing-picker"><legend className="visually-hidden">밖에 있는 시간대</legend>
+        {blockIds.map((id) => {
+          const block = outingBlocks[id];
+          return <button key={id} type="button" aria-label={`${block.name} ${block.time}–${block.endTime}`} aria-pressed={selected.includes(id)} onClick={() => setDraft({ ...draft, outingBlocks: selected.includes(id) ? selected.filter((block) => block !== id) : [...selected, id] })}>{block.name}</button>;
+        })}
       </fieldset>
-      {!selected.length && <p className="location-help" role="status">시간대를 하나 이상 골라 주세요.</p>}
+      <output className="outing-summary" aria-label="선택한 외출 시간">{selectedTimes || '밖에 있는 시간대를 골라 주세요.'}</output>
     </> : <div className="setting-list time-list">
       <label className="setting-row"><span className="row-label">출근</span><input type="time" value={draft.departure} required onChange={(event) => setDraft({ ...draft, departure: event.target.value })} /></label>
       <label className="setting-row"><span className="row-label">퇴근</span><input type="time" value={draft.returnTime} required onChange={(event) => setDraft({ ...draft, returnTime: event.target.value })} /></label>

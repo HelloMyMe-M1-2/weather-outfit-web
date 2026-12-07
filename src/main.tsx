@@ -20,34 +20,35 @@ const feedbackChoices: { value: Feedback; label: string }[] = [
 
 function useForecast(location: ForecastPlace, day: string, refresh: number) {
   const [forecast, setForecast] = useState<Forecast | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [result, setResult] = useState<{ key: string; status: 'ready' | 'error' } | null>(null);
+  const id = placeKey(location);
+  const requestKey = `${id}:${day}:${refresh}`;
 
   useEffect(() => {
-    const id = placeKey(location);
     const key = typeof location === 'string' ? `hmm:forecast:v1:${location}` : null;
     const cached = key ? loadStored<Forecast>(key) : null;
     const controller = new AbortController();
     let active = true;
     const timeout = window.setTimeout(() => controller.abort(), 9000);
     setForecast((current) => current?.location === id ? current : cached);
-    setStatus('loading');
     fetchForecast(location, controller.signal).then((data) => {
       if (!active) return;
       if (key) storeLocal(key, data);
       setForecast(data);
-      setStatus('ready');
+      setResult({ key: requestKey, status: 'ready' });
     }).catch(() => {
-      if (active) setStatus('error');
+      if (active) setResult({ key: requestKey, status: 'error' });
     }).finally(() => window.clearTimeout(timeout));
     return () => {
       active = false;
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [location, day, refresh]);
+  }, [location, id, requestKey]);
 
-  const current = forecast?.location === placeKey(location) && dateKey(new Date(forecast.fetchedAt)) === day
+  const current = forecast?.location === id && dateKey(new Date(forecast.fetchedAt)) === day
     && forecast.hours.some(({ time }) => time.startsWith(day));
+  const status = result?.key === requestKey ? result.status : 'loading';
   return { forecast: current ? forecast : null, status };
 }
 
@@ -122,28 +123,37 @@ function App() {
         <div className="dayline">
           <p className="date"><time dateTime={day}>{dateFormatter.format(now)}</time></p>
           {autoLocation && !currentArea && geo.status === 'idle' && <button className="text-button location-offer" type="button" onClick={useDeviceLocation}>내 위치로 보기</button>}
+          {autoLocation && !currentArea && geo.status === 'finding' && <span className="location-pending" role="status">위치 확인 중</span>}
         </div>
         <h1>{recommendation.outfit.headline}</h1>
         {recommendation.alerts.length > 0 && <ul className="alerts" aria-label="주의 정보">
           {recommendation.alerts.map((alert) => <li key={alert}>{alert}</li>)}
         </ul>}
       </section>
-      <figure className={`scene scene-${recommendation.backdrop}${night ? ' scene-night' : ''}${settings.motion ? ' scene-motion' : ''}`}>
-        {recommendation.backdrop !== 'snow' && recommendation.backdrop !== 'cloudy' && <img className="backdrop" src={`/assets/weather/weather-${recommendation.backdrop}.webp`} alt="" />}
-        <span className="condition">{recommendation.condition}</span>
-        <img className="character" src={`/assets/character/character-${recommendation.outfit.asset}.webp`} width="460" height="700" alt="" fetchPriority="high" />
-        <figcaption className="clothing" aria-label="추천 의류와 소품">
-          {recommendation.outfit.outer && <span><small>겉옷</small> {recommendation.outfit.outer}</span>}
-          {recommendation.outfit.top && <span><small>상의</small> {recommendation.outfit.top}</span>}
-          {recommendation.outfit.accessory && <span><small>소품</small> {recommendation.outfit.accessory}</span>}
-        </figcaption>
+      <figure className="outfit" aria-label="추천 의류와 소품">
+        <div className={`scene scene-${recommendation.backdrop}${night ? ' scene-night' : ''}${settings.motion ? ' scene-motion' : ''}`}>
+          {recommendation.backdrop !== 'snow' && recommendation.backdrop !== 'cloudy' && <img className="backdrop" src={`/assets/weather/weather-${recommendation.backdrop}.webp`} alt="" />}
+          <span className="condition">{recommendation.condition}</span>
+          <img className="character" src={`/assets/character/character-${recommendation.outfit.asset}.webp`} width="460" height="700" alt="" fetchPriority="high" />
+        </div>
+        <figcaption><dl className="clothing">
+          {recommendation.outfit.outer && <div><dt>겉옷</dt><dd>{recommendation.outfit.outer}</dd></div>}
+          {recommendation.outfit.top && <div><dt>상의</dt><dd>{recommendation.outfit.top}</dd></div>}
+          {recommendation.outfit.accessory && <div><dt>소품</dt><dd>{recommendation.outfit.accessory}</dd></div>}
+        </dl></figcaption>
       </figure>
       <section className="details" aria-label="외출 시간대별 체감온도">
         <div className="details-heading"><h2>{showBlockTimes ? '시간대별 최저 체감온도' : '외출할 때 체감온도'}</h2>{status === 'error' && <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>다시 확인</button>}</div>
         <ul className={`periods${showBlockTimes ? ' periods-blocks' : ''}`}>
           {recommendation.periods.map((period) => <li className="period" key={period.name}>
-            <div><span className="period-name">{period.name}</span><span className="period-time">{period.time}{period.endTime && <span>–{period.endTime}</span>}</span></div>
-            <strong>{period.forecast ? `${Math.round(period.forecast.feelsLike)}°` : '—'}</strong>
+            <div>
+              <span className="period-name">{period.name}</span>
+              <span className="period-time">{period.time}{period.endTime && <span>–{period.endTime}</span>}</span>
+            </div>
+            <div className="period-reading">
+              <strong>{period.forecast ? `${Math.round(period.forecast.feelsLike)}°` : '—'}</strong>
+              {period.rain && recommendation.periods.length > 1 && <span className="period-rain">비</span>}
+            </div>
           </li>)}
         </ul>
         <p className="data-note">{status === 'ready' ? '예보 확인' : '저장된 예보'} <time dateTime={forecast.fetchedAt}>{timeFormatter.format(new Date(forecast.fetchedAt))}</time> <span aria-hidden="true">·</span> <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></p>
@@ -152,10 +162,16 @@ function App() {
         <h2>어제 외출할 때 어땠어요?</h2><div>{feedbackChoices.map(({ value, label }) => <button key={value} onClick={() => setSettings((current) => recordFeedback(current, day, value))}>{label}</button>)}</div>
       </section>}
       {settings.feedback?.day === day && <p className="feedback-saved" role="status">내일 옷차림 추천에 반영할게요.</p>}
-    </main> : <main className="empty" aria-live="polite" aria-busy={status === 'loading'}>
-      <p className="date">{dateFormatter.format(now)}</p>
-      <h1>{status === 'loading' ? '오늘 예보를 불러오는 중' : '예보를 불러오지 못했어요'}</h1>
-      {status !== 'loading' && <button className="primary-button" onClick={() => setRefresh((count) => count + 1)}>다시 확인</button>}
+    </main> : <main className={`dashboard forecast-state${status === 'loading' ? '' : ' forecast-error'}`} aria-live="polite" aria-busy={status === 'loading'}>
+      <section className="headline">
+        <p className="date"><time dateTime={day}>{dateFormatter.format(now)}</time></p>
+        <h1>{status === 'loading' ? '오늘 예보를 불러오는 중' : '예보를 불러오지 못했어요'}</h1>
+      </section>
+      {status === 'loading' && <div className="forecast-placeholder" aria-hidden="true" />}
+      {status !== 'loading' && <section className="details forecast-recovery">
+        <p>{locationLabel} 예보를 다시 확인하거나 위에서 다른 지역을 골라 주세요.</p>
+        <button className="primary-button" onClick={() => setRefresh((count) => count + 1)}>다시 확인</button>
+      </section>}
     </main>}
   </div>;
 }
