@@ -101,7 +101,7 @@ function App() {
 
   function useDeviceLocation() {
     setSettings((current) => ({ ...current, locationMode: 'auto' }));
-    geo.request(!autoLocation);
+    geo.request(true);
   }
 
   return <div className="page">

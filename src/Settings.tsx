@@ -36,9 +36,14 @@ const locationHelp: Record<LocationStatus, string> = {
   idle: '이 기기의 위치로 예보를 확인해요.',
   finding: '현재 위치를 확인하는 중이에요.',
   ready: '현재 위치의 예보를 사용 중이에요.',
-  denied: '브라우저에서 위치를 허용하거나 아래에서 지역을 골라 주세요.',
-  unavailable: '위치를 확인하지 못했어요. 다시 시도하거나 지역을 골라 주세요.',
+  denied: '브라우저의 이 사이트 설정과 기기 위치 서비스에서 위치를 허용해 주세요.',
+  blocked: '이 화면에서는 위치 요청이 차단돼요. Safari나 Chrome에서 열거나 아래에서 지역을 골라 주세요.',
+  unsupported: '이 브라우저에서는 위치 기능을 쓸 수 없어요. Safari나 Chrome에서 열어 보세요.',
+  unavailable: '기기에서 위치 신호를 받지 못했어요. 위치 서비스를 확인하거나 Safari나 Chrome에서 열어 보세요.',
+  timeout: '위치 확인에 시간이 오래 걸려요. 연결을 확인하고 다시 시도하거나 아래에서 지역을 골라 주세요.',
 };
+
+const locationDetails: Partial<Record<LocationId, string>> = { seoul: '시청 기준', mangwon: '마포구 망원동 기준' };
 
 function Chevron({ back = false }: { back?: boolean }) {
   return <svg className={back ? 'chevron chevron-back' : 'chevron'} viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>;
@@ -119,6 +124,7 @@ export function Settings(props: SettingsProps) {
           <div className="setting-list city-list" aria-label="직접 고를 지역">
             {Object.entries(locations).map(([id, city]) => <button className="setting-row" key={id} type="button" aria-pressed={value.locationMode === 'manual' && id === value.location} onClick={() => props.onManualLocation(id as LocationId)}>
               <span className="row-label">{city.name}</span>
+              {locationDetails[id as LocationId] && <span className="row-value">{locationDetails[id as LocationId]}</span>}
               {value.locationMode === 'manual' && id === value.location && <span className="check-mark" aria-hidden="true">✓</span>}
             </button>)}
           </div>

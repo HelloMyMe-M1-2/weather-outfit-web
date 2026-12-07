@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { activeSchedule, canGiveFeedback, currentWarmth, defaults, recordFeedback, setDaySeen } from '../src/preferences.ts';
 import type { Preferences } from '../src/preferences.ts';
 import { selectedTrips } from '../src/outings.ts';
-import { localArea } from '../src/geolocation.ts';
+import { findPosition, localArea } from '../src/geolocation.ts';
 import { recommend } from '../src/recommendation.ts';
 import { dateKey, fetchForecast, isNight, placeKey, shiftDay } from '../src/weather.ts';
 import type { ForecastHour } from '../src/weather.ts';
@@ -116,4 +116,28 @@ test('uses rounded current coordinates for the forecast and retains a separate m
   assert.equal(forecast.location, '35.18,129.08');
   assert.equal(forecast.hours[0].feelsLike, 14);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('explicit location lookup retries once with high accuracy after an unavailable position', async () => {
+  const attempts: PositionOptions[] = [];
+  const provider: Pick<Geolocation, 'getCurrentPosition'> = {
+    getCurrentPosition(callback, reject, options) {
+      attempts.push(options ?? {});
+      if (attempts.length === 1) reject?.({ code: 2 } as GeolocationPositionError);
+      else callback({ coords: { latitude: 37.556, longitude: 126.9044 } } as GeolocationPosition);
+    },
+  };
+  assert.deepEqual(await findPosition(provider, true), { area: { latitude: 37.56, longitude: 126.9 } });
+  assert.deepEqual(attempts.map(({ enableHighAccuracy }) => enableHighAccuracy), [false, true]);
+});
+
+test('distinguishes a permission refusal from a timeout and avoids repeated automatic lookups', async () => {
+  for (const [code, retry, expected] of [[1, true, 'denied'], [3, false, 'timeout']] as const) {
+    let calls = 0;
+    const provider: Pick<Geolocation, 'getCurrentPosition'> = {
+      getCurrentPosition(_callback, reject) { calls += 1; reject?.({ code } as GeolocationPositionError); },
+    };
+    assert.deepEqual(await findPosition(provider, retry), { failure: expected });
+    assert.equal(calls, 1);
+  }
 });
