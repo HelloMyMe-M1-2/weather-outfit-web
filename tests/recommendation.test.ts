@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { activeSchedule, canGiveFeedback, currentWarmth, defaults, recordFeedback, setDaySeen } from '../src/preferences.ts';
 import type { Preferences } from '../src/preferences.ts';
 import { selectedTrips } from '../src/outings.ts';
+import { localArea } from '../src/geolocation.ts';
 import { recommend } from '../src/recommendation.ts';
-import { dateKey, isNight, shiftDay } from '../src/weather.ts';
+import { dateKey, fetchForecast, isNight, placeKey, shiftDay } from '../src/weather.ts';
 import type { ForecastHour } from '../src/weather.ts';
 
 const day = '2026-12-07';
@@ -99,4 +100,20 @@ test('changes the scene at the selected region sunset in Seoul time', () => {
   const forecast = { location: 'seoul' as const, fetchedAt: '', hours: [], daylight: { sunrise: `${day}T07:33`, sunset: `${day}T17:14` } };
   assert.equal(isNight(forecast, new Date(`${day}T08:13:00Z`)), false);
   assert.equal(isNight(forecast, new Date(`${day}T08:14:00Z`)), true);
+});
+
+test('uses rounded current coordinates for the forecast and retains a separate manual region key', async (context) => {
+  const area = localArea(35.179345, 129.075634);
+  assert.deepEqual(area, { latitude: 35.18, longitude: 129.08 });
+  assert.notEqual(placeKey(area), placeKey('busan'));
+  const time = `${dateKey(new Date())}T08:00`;
+  const fetch = context.mock.method(globalThis, 'fetch', async (request: URL) => {
+    assert.equal(request.searchParams.get('latitude'), '35.18');
+    assert.equal(request.searchParams.get('longitude'), '129.08');
+    return Response.json({ hourly: { time: [time], apparent_temperature: [14], weather_code: [0] } });
+  });
+  const forecast = await fetchForecast(area);
+  assert.equal(forecast.location, '35.18,129.08');
+  assert.equal(forecast.hours[0].feelsLike, 14);
+  assert.equal(fetch.mock.callCount(), 1);
 });

@@ -1,3 +1,5 @@
+import type { LocalArea } from './geolocation.ts';
+
 export const TIME_ZONE = 'Asia/Seoul';
 
 export const locations = {
@@ -13,6 +15,10 @@ export const locations = {
 };
 
 export type LocationId = keyof typeof locations;
+export type ForecastPlace = LocationId | LocalArea;
+export function placeKey(place: ForecastPlace): string {
+  return typeof place === 'string' ? place : `${place.latitude},${place.longitude}`;
+}
 
 export interface ForecastHour {
   time: string;
@@ -25,7 +31,7 @@ export interface ForecastHour {
 }
 
 export interface Forecast {
-  location: LocationId;
+  location: string;
   fetchedAt: string;
   hours: ForecastHour[];
   daylight?: { sunrise: string; sunset: string };
@@ -64,8 +70,8 @@ export function isNight(forecast: Forecast, now: Date): boolean {
   return localTime < forecast.daylight.sunrise || localTime >= forecast.daylight.sunset;
 }
 
-export async function fetchForecast(location: LocationId, signal?: AbortSignal): Promise<Forecast> {
-  const place = locations[location];
+export async function fetchForecast(location: ForecastPlace, signal?: AbortSignal): Promise<Forecast> {
+  const place = typeof location === 'string' ? locations[location] : location;
   const url = new URL('https://api.open-meteo.com/v1/forecast');
   url.search = new URLSearchParams({
     latitude: String(place.latitude), longitude: String(place.longitude), timezone: TIME_ZONE,
@@ -97,5 +103,5 @@ export async function fetchForecast(location: LocationId, signal?: AbortSignal):
   const sunrise = daily?.sunrise?.[index];
   const sunset = daily?.sunset?.[index];
   const daylight = typeof sunrise === 'string' && typeof sunset === 'string' ? { sunrise, sunset } : undefined;
-  return { location, fetchedAt: new Date().toISOString(), hours, daylight };
+  return { location: placeKey(location), fetchedAt: new Date().toISOString(), hours, daylight };
 }

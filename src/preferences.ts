@@ -5,6 +5,7 @@ import type { OutingSchedule } from './outings.ts';
 
 export interface Preferences extends OutingSchedule {
   location: LocationId;
+  locationMode: 'auto' | 'manual';
   warmth: number;
   motion: boolean;
   calibrated: boolean;
@@ -15,7 +16,7 @@ export interface Preferences extends OutingSchedule {
 }
 
 export const defaults: Preferences = {
-  location: 'seoul', departure: '08:00', returnTime: '18:00', warmth: 0, motion: true, calibrated: false, seenDays: [],
+  location: 'seoul', locationMode: 'auto', departure: '08:00', returnTime: '18:00', warmth: 0, motion: true, calibrated: false, seenDays: [],
 };
 
 export function activeSchedule(settings: Preferences, day: string): OutingSchedule {
@@ -24,12 +25,11 @@ export function activeSchedule(settings: Preferences, day: string): OutingSchedu
   return { departure, returnTime, outingBlocks };
 }
 
-export function warmthDescription(warmth: number): string {
-  if (warmth >= 3) return '보통보다 추위를 많이 타는 편';
-  if (warmth > 0) return '보통보다 추위를 조금 더 타는 편';
-  if (warmth <= -3) return '보통보다 더위를 많이 타는 편';
-  if (warmth < 0) return '보통보다 더위를 조금 더 타는 편';
-  return '추위와 더위에 보통인 편';
+export function warmthDescription(warmth: number, compact = false): string {
+  if (!warmth) return compact ? '보통' : '추위와 더위에 보통인 편';
+  const temperature = warmth > 0 ? '추위' : '더위';
+  const degree = Math.abs(warmth) >= 3 ? '많이' : '조금 더';
+  return compact ? `${temperature}를 ${degree} 타요` : `보통보다 ${temperature}를 ${degree} 타는 편`;
 }
 
 export function loadStored<T>(key: string): T | null {
@@ -47,7 +47,8 @@ export const preferencesKey = 'hmm:preferences:v1';
 export function readPreferences(): Preferences {
   const stored = loadStored<Preferences>(preferencesKey);
   if (!stored || !Object.hasOwn(locations, stored.location)) return defaults;
-  return { ...defaults, ...stored };
+  // Preserve previously picked regions when upgrading a stored preference.
+  return { ...defaults, ...stored, locationMode: stored.locationMode ?? (stored.location === 'seoul' ? 'auto' : 'manual') };
 }
 
 export function setDaySeen(settings: Preferences, day: string): Preferences {
