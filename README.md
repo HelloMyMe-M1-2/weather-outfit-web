@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://hmm-weather-qa.bloomingglint4.chatgpt.site/"><strong>HMM 바로 열기 ↗</strong></a>
+  <a href="https://weather-outfit-web-six.vercel.app/"><strong>HMM 바로 열기 ↗</strong></a>
   · <a href="#아침-알림-받기">아침 알림 받기</a>
   · <a href="docs/implementation.md">구현·운영 문서</a>
 </p>
@@ -50,6 +50,6 @@ npm run dev
 | `npm run build` → `npm run preview` | 정적 빌드와 서비스 워커 확인 |
 | `npm run build:sites` | 알림 API를 포함한 ChatGPT Sites 배포 빌드 |
 
-자동 테스트 14개, 공개 사이트의 알림 설정 API, 예약 작업의 수동 실행을 확인했어요. iPhone·Android 잠금 화면 수신과 첫 자동 예약 발송은 확인 대기 중이에요. [구현 설계·배포 설정·검증 현황](docs/implementation.md)
+자동 테스트 17개, 공개 사이트의 알림 설정 API, 예약 작업의 수동 실행을 확인했어요. iPhone·Android 잠금 화면 수신과 첫 자동 예약 발송은 확인 대기 중이에요. [구현 설계·배포 설정·검증 현황](docs/implementation.md)
 
 날씨 데이터는 Open-Meteo에서 가져와요. [Open-Meteo](https://open-meteo.com/)

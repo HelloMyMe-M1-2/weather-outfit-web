@@ -55,7 +55,9 @@ Figma `55:1034`는 날씨 배경의 방향을 참고했다. 현재는 웹 프리
 
 ## 3. 배포와 운영
 
-공개 주소에서 앱, 서비스 워커, 알림 API를 제공한다. 서비스 워커 범위와 manifest ID는 루트에 있다. 정적 화면은 `npm run build`로, 알림 API까지 포함한 운영 배포는 `npm run build:sites`로 빌드한다. Sites에 배포할 때 `dist/server/index.js`를 Worker로 실행하고, `drizzle/`의 마이그레이션을 D1에 적용한다. [HMM 공개 사이트](https://hmm-weather-qa.bloomingglint4.chatgpt.site/)
+Vercel에서는 `npm run build`로 앱과 서비스 워커를 만들고, 알림 설정·테스트·알림 상세 조회를 Vercel Function에서 기존 Sites 알림 API로 전달한다. 알림 구독 데이터, 발송 시점의 추천, 예약 작업은 기존 Sites Worker와 D1을 사용한다. 브라우저의 위치·개인 설정과 푸시 권한은 접속 주소별로 저장되므로, Vercel 주소에서 알림을 받으려면 그 주소에서 다시 허용해야 한다. [Vercel 공개 웹앱](https://weather-outfit-web-six.vercel.app/)
+
+기존 Sites 주소도 앱, 서비스 워커, 알림 API를 제공한다. 서비스 워커 범위와 manifest ID는 루트에 있다. 정적 화면은 `npm run build`로, 알림 API까지 포함한 운영 배포는 `npm run build:sites`로 빌드한다. Sites에 배포할 때 `dist/server/index.js`를 Worker로 실행하고, `drizzle/`의 마이그레이션을 D1에 적용한다. [HMM 공개 사이트](https://hmm-weather-qa.bloomingglint4.chatgpt.site/)
 
 | 저장 위치 | 설정 | 용도 |
 | --- | --- | --- |
